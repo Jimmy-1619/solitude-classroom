@@ -11,6 +11,7 @@
 @media(max-width:950px){header .lesson-nav{display:flex;gap:0}header .bar{flex-wrap:wrap;gap:6px 12px}.lesson-nav a{padding:6px}.grid-three{grid-template-columns:repeat(3,minmax(0,1fr))}.card-top{flex-wrap:wrap}.card-top h4{flex-basis:100%}}
 @media(max-width:700px){.grid-three{grid-template-columns:1fr}.hero{min-height:240px}.experiment-switch a{padding:11px}.experiment-switch strong{font-size:19px}.passage{font-size:20px}.projection .passage{font-size:24px}.rubric-row{grid-template-columns:minmax(0,1fr) 112px}}
 @media(max-width:620px){header .brand{order:0}header #project{order:1}header .lesson-nav{order:2;width:100%;justify-content:flex-start}.hero-copy{padding:28px 18px}.experiment-switch{gap:8px}.grid-three{grid-template-columns:1fr}}
+.writing-brief{margin-bottom:12px}.writing-brief .task-context{margin:0 0 5px}.writing-brief details{margin-top:8px;padding-top:8px}.writing-brief details p{white-space:pre-wrap;margin:8px 0 0;line-height:1.6}.word-range{display:grid;grid-template-columns:1fr 1fr;gap:10px}.word-range input{max-width:100%}
 </style>
 </head>
 <body>
@@ -26,10 +27,14 @@
 <a href="#lab2" data-route="lab2"><span>实验二 · 同景异情</span><strong>陌生芦荡图</strong></a>
 </nav>
 <section id="lab1" class="lesson-page" aria-labelledby="lab1-title">
-<div class="heading"><h2 id="lab1-title">黄昏炊烟图</h2><a class="btn teacher" href="#teacher-one">编辑教材与情境</a></div>
+<div class="heading"><h2 id="lab1-title">黄昏炊烟图</h2><a class="btn teacher" href="#teacher-one">编辑写作任务与要求</a></div>
 <div class="panel">
 <div class="actions lab-actions"><button id="make1" class="primary">实时生成第一稿</button><button id="show-opinions" aria-expanded="false">学生修改意见</button><button id="three" aria-pressed="false">三稿对照</button><button data-highlight="1" aria-pressed="false">标出重点词句</button><button data-offline="1" aria-pressed="false">使用离线示范</button></div>
-<p class="task-context" id="scene-display"></p>
+<div class="writing-brief">
+<p class="task-context"><strong>写作情境</strong> <span id="scene-display"></span></p>
+<p class="task-context"><strong>写作任务</strong> <span id="task-display"></span></p>
+<details id="writing-requirements"><summary>查看具体要求</summary><p id="requirements-display"></p></details>
+</div>
 <div id="status1" class="hint" role="status"></div>
 <div id="lab-grid1" class="grid" aria-label="实验一对照文本"></div>
 <div id="opinions" class="opinion-box" hidden>
@@ -69,7 +74,14 @@
 <label for="original1">教材原文</label><textarea id="original1" rows="5" placeholder="请粘贴已核对的黄昏炊烟教材选段。" maxlength="6000"></textarea>
 <label for="source1">教材出处（选填）</label><input id="source1" placeholder="例如：教材册次、页码">
 <label for="marks1">重点词句（每行一项）</label><textarea id="marks1" rows="3"></textarea>
-<label for="scene1">预设写作情境</label><textarea id="scene1" rows="4" maxlength="2000"></textarea>
+<label for="scene1">写作情境</label><textarea id="scene1" rows="3" maxlength="1200"></textarea>
+<label for="task1">写作任务</label><textarea id="task1" rows="2" maxlength="500"></textarea>
+<div class="word-range">
+<div><label for="min1">最少字数</label><input id="min1" type="number" min="20" max="500" step="1" required></div>
+<div><label for="max1">最多字数</label><input id="max1" type="number" min="20" max="500" step="1" required></div>
+</div>
+<p class="hint">字数含标点，不计空格。</p>
+<label for="requirements1">具体要求</label><textarea id="requirements1" rows="9" maxlength="2500"></textarea>
 <div class="actions secondary-actions"><button id="save1" class="primary">保存实验一设置</button><button data-import="1" hidden>填入旧版教材选段</button><a class="btn" href="#lab1">返回实验一</a></div>
 <p id="settings-message1" class="hint" role="status"></p>
 </article>
@@ -102,13 +114,24 @@ const all = selector => [...document.querySelectorAll(selector)];
 const fileMode = location.protocol === 'file:';
 const api = 'https://solitude-reading-lab-r6l74.gyx1548107863.chatgpt.site/api/generate';
 const storageKey = 'solitude-classroom-v2';
-const sceneDefault = '黄昏，一个因家庭变故离开故乡的少年跟随父亲放鸭，父子停船生火。周围人家稀少，天色渐暗。请从少年的角度写一段环境描写，体现他离开熟悉生活后的孤单。';
+const oldSceneDefault = '黄昏，一个因家庭变故离开故乡的少年跟随父亲放鸭，父子停船生火。周围人家稀少，天色渐暗。请从少年的角度写一段环境描写，体现他离开熟悉生活后的孤单。';
+const sceneDefault = '一个少年因家庭变故被迫辍学，跟随父亲远离家乡放鸭。黄昏时分，父子俩在陌生的水域停船做饭。';
+const requirementsDefault = [
+  '选取暮色、河水、荒草、晚风等常见自然景物。',
+  '写出景物的冷清、空旷或寂静，用清冷之景正面烘托少年的孤独感。',
+  '用朴实、自然、通顺的语言直接描绘，可适当运用简单修辞。',
+  '不刻意安排反衬，也不特意为物象赋予复杂的象征意味。',
+  '少用精巧比喻、复杂意象和刻意诗化的语言。',
+  '可以直接写出少年的孤独感。',
+  '写成完整、有基本画面感的段落。让语言准确通顺，并留有可讨论和修改的空间。',
+  '独立写作，不引用或仿写曹文轩《孤独之旅》的原文，只输出片段正文。'
+].map((line,i)=>(i+1)+'．'+line).join('\n');
 const reedScene = '黄昏，微风掠过水面，一叶小船第一次进入广阔的芦苇荡。共同景物只有芦苇、水面、小船、黄昏、微风；两篇的客观情境保持一致。';
 const reedOriginal = '这才是真正的芦荡。是杜小康从未见过的芦荡。到达这里时，已是傍晚。当杜小康一眼望去，看到芦苇如绿色的浪潮直涌到天边时，他害怕了——这是他出门以来第一回真正感到害怕。芦荡如万重大山围住了小船。';
 const preparedExamples = {"visitor": "黄昏把水面染成暖融融的琥珀色，微风轻轻推着小船滑入芦苇荡。风一过，满荡芦苇便沙沙地低语起来，此起彼伏，像有无数细小的秘密在对我说。清凉的水汽混着草叶气息扑面而来，船底拨开的水声格外清亮。抬头望去，芦苇细长的影子斜斜铺在水面上，一晃一晃的，叫人看得有些出神。船还在往里走，路却好像越走越宽了。", "boy": "夕阳把水面染成一片晃动的碎金。风从芦苇丛间溜过来，凉丝丝地擦过脸，又钻进衣领里。小船晃晃悠悠地往前蹭，两边芦苇高过人头，密得像两堵不断合拢的墙。他缩在船尾，手攥着桨柄，指节发白。水声一下一下拍着船帮，闷闷的，像谁在远处敲一面破鼓。天边的红一点点暗下去，芦苇的影子拉得又长又重，压在水面上。"};
 const offlineDrafts = {
-  first:'余晖贴在水面上，船往草滩一靠，就把那点亮色揉散了。父亲蹲下系缆，绳子擦过木桩，响了一下。风从看不见尽头的水面吹来，把滩上的碎草一根根拨向岸边。少年提着饭锅站在船头，脚下的木板轻轻一颤。等他站稳，四周只剩浪拍着船底。',
-  second:'父亲系好缆绳，船头还在一下一下磕着草滩。炊火照亮了锅底，水那头一点灯影也没有。少年端起碗，忽然侧过脸。以前这个时候，邻家的狗听见灶房门响，总要隔着院墙叫两声。他等了一会儿，嘴唇碰到碗沿，才听见一只鸭子在船尾拨水。',
+  first:'天渐渐暗下来，河面灰蒙蒙的，看不见远处的岸。晚风吹过去，岸边的荒草轻轻摇动。父亲把小船停稳，低头生火做饭。少年坐在船头，望着空空的水面。四下没有人声，只有水一下下拍着船帮。他想起从前放学回家的路，听着这陌生的水声，觉得有些孤单。',
+  second:'天暗了，河面灰蒙蒙的，岸边的荒草被晚风吹得贴向水面。父亲蹲在船里生火，水一下下拍着船帮。少年端着饭碗，侧耳听了一会儿。往常放学走到村口，总能听见邻家的狗叫。这里一声也没有。他望了望来时的水路，手里的饭还冒着热气，半天没吃一口。',
   visitor:'小船滑进芦荡，暮色还浅。微风从水面拂来，近处的芦叶轻轻搭在一处，又慢慢分开。水面托着一点迟迟不散的光，船向前走，那点光也跟着向前移。来人把手搭在船沿，望着苇间的水道，想看看转过这道弯，还能望出去多远。',
   boy:'小船进了芦荡，暮色落在水上。微风一来，两边的芦苇就贴近了船舷，随后才慢慢退开。少年回头，来时的水面只剩细细一线。他把脚往船心挪了挪。水道还在往前伸，远处的芦苇却一层挨着一层，找不出一个能让目光落稳的地方。'
 };
@@ -156,6 +179,7 @@ if (snapshot) {
 }
 const defaults = {
   original1:'黄昏，船舱里的小泥炉飘起第一缕炊烟，它是这里的惟一的炊烟。它们在晚风中向水面飘去，然后又贴着水面，慢慢飘去。当锅中的饭已经煮熟时，河水因晒了一天太阳而开始飘起炊烟一样的热气。此时，热气与炊烟，就再也无法分得清楚了。', source1:'《孤独之旅》黄昏炊烟 · 教师提供选段', marks1:'第一缕\n惟一\n贴着水面\n慢慢飘去\n炊烟一样的热气\n再也无法分得清楚', scene1:sceneDefault,
+  task1:'写一段环境描写，突出少年的孤独感。', requirements1:requirementsDefault, min1:'100', max1:'120',
   original2:reedOriginal, source2:'《孤独之旅》初到芦荡 · 教师提供选段', marks2:'浪潮\n涌\n万重大山\n围', ideas:''
 };
 if (!state.original1 && !state.original1Edited) {
@@ -163,11 +187,12 @@ if (!state.original1 && !state.original1Edited) {
   if (!state.source1) delete state.source1;
   if (state.marks1 === '炊烟\n牛叫\n狗吠') delete state.marks1;
 }
+if (state.scene1 === oldSceneDefault && !state.task1) delete state.scene1;
 state = {...defaults,...state};
 const legacy = readStored('solitude-classroom-v1');
 const presentation = {1:{marked:false,offline:false,revealed:0},2:{marked:false,offline:false,revealed:0}};
 const pending = {};
-let three = false, roles = false, currentPage, phase = 0;
+let three = false, offlineSecond = false, roles = false, currentPage, phase = 0;
 const validPages = ['lab1','lab2','method','flow','growth','teacher','extension'];
 const initialPage = document.documentElement.cloneNode(true);
 
@@ -262,15 +287,23 @@ function draftCard(key,offline) {
     note:sample&&key==='second'?'演示改写：加一个少年等待熟悉声音的动作。':''
   });
 }
+function wordRange() {
+  return state.min1 === state.max1 ? state.min1+' 字' : state.min1+'–'+state.max1+' 字';
+}
 function render1() {
   const offline = presentation[1].offline;
+  const showSecond = offline ? offlineSecond : three;
   $('scene-display').textContent = state.scene1;
-  $('lab-grid1').classList.toggle('grid-three',three);
+  $('task-display').textContent = state.task1+' '+wordRange()+'（含标点）';
+  $('requirements-display').textContent = state.requirements1;
+  $('lab-grid1').classList.toggle('grid-three',showSecond);
   const cards = [originalCard(1),draftCard('first',offline)];
-  if (three) cards.push(draftCard('second',offline));
+  if (showSecond) cards.push(draftCard('second',offline));
   $('lab-grid1').replaceChildren(...cards);
-  $('three').setAttribute('aria-pressed',String(three));
-  $('three').textContent = three?'返回两稿对照':'三稿对照';
+  $('three').setAttribute('aria-pressed',String(showSecond));
+  $('three').textContent = offline
+    ? showSecond?'收起离线第二稿':'揭示离线第二稿'
+    : showSecond?'返回两稿对照':'三稿对照';
 }
 function render2() {
   const prepared = !presentation[2].offline && state.visitor && state.boy;
@@ -292,8 +325,8 @@ function toggleOffline(n,enabled) {
   button.textContent = enabled?'退出离线示范':'使用离线示范';
   if (n === '1' && enabled) {
     pending.write?.abort();
-    three = true;
-    $('status1').textContent = '正在展示离线示范，先前稿件已保留。';
+    offlineSecond = false;
+    $('status1').textContent = '已展示离线第一稿。讨论后可揭示离线第二稿，先前的实时稿件已保留。';
   } else if (n === '1') $('status1').textContent = '';
   renderLab(n);
 }
@@ -308,7 +341,13 @@ for (const b of all('[data-highlight]')) b.onclick = () => {
   b.textContent = p.marked?'隐藏重点标记':'标出重点词句';
   renderLab(n);
 };
-$('three').onclick = () => {three = !three; render1();};
+$('three').onclick = () => {
+  if (presentation[1].offline) {
+    offlineSecond = !offlineSecond;
+    $('status1').textContent = offlineSecond ? '正在展示两轮离线示范。' : '正在展示离线第一稿。';
+  } else three = !three;
+  render1();
+};
 $('roles').onclick = () => {roles = !roles; render2();};
 $('show-opinions').onclick = () => {
   const show = $('opinions').hidden;
@@ -319,7 +358,7 @@ $('show-opinions').onclick = () => {
 $('ideas').value = state.ideas;
 $('ideas').oninput = () => {state.ideas = $('ideas').value; persist();};
 
-async function generate({group,prompt,limit,status,buttons,onResult,mode}) {
+async function generate({group,prompt,limit,minimum,status,buttons,onResult,mode}) {
   if (pending[group]) return;
   const output = $(status);
   if (fileMode || !navigator.onLine) {output.textContent = '当前无法联网，可直接使用离线示范。'; return;}
@@ -331,7 +370,7 @@ async function generate({group,prompt,limit,status,buttons,onResult,mode}) {
   try {
     const response = await fetch(api,{
       method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',
-      body:JSON.stringify({prompt,limit,mode}),signal:controller.signal
+      body:JSON.stringify({prompt,limit,minimum,mode}),signal:controller.signal
     });
     const result = await response.json();
     if (!response.ok || !result.text) throw new Error(result.error || '生成失败。');
@@ -352,13 +391,14 @@ async function generate({group,prompt,limit,status,buttons,onResult,mode}) {
 function write(revision) {
   if (pending.write) return;
   const ideas = $('ideas').value.trim();
+  if (revision && presentation[1].offline) {$('status1').textContent = '离线第二稿可点「揭示离线第二稿」。如需按这次意见实时改写，请先退出离线示范。'; return;}
   if (revision && !state.first) {$('status1').textContent = '请先实时生成第一稿。'; return;}
   if (revision && !ideas) {$('status1').textContent = '请先填写学生的修改意见。'; $('ideas').focus(); return;}
-  const setup = '写作情境：'+state.scene1+'\n可以从水面、草滩、暮色或近处的声音中选择细节，写出同一种孤单的不同画面。语言自然，只写正文，150 字以内。';
+  const setup = '写作情境：'+state.scene1+'\n写作任务：'+state.task1+'\n字数：'+wordRange()+'（含标点、不计空格）。\n具体要求：\n'+state.requirements1;
   const prompt = revision
-    ? '请按学生实际意见改写，保留核心情境。\n'+setup+'\n第一稿：'+state.first+'\n学生意见：'+ideas
-    : '请独立创作一段中文环境描写。\n'+setup;
-  generate({group:'write',prompt,limit:150,status:'status1',buttons:[$('make1'),$('make2')],onResult:text=>{
+    ? '请按学生的实际意见改写，保留核心情境和字数范围。学生明确要求调整写法处，可相应调整初稿的具体要求。\n'+setup+'\n第一稿：'+state.first+'\n学生意见：'+ideas
+    : '请按九年级日常习作的表达要求，独立创作一段中文环境描写。\n'+setup;
+  generate({group:'write',prompt,limit:Number(state.max1),minimum:Number(state.min1),status:'status1',buttons:[$('make1'),$('make2')],onResult:text=>{
     state[revision?'second':'first'] = text;
     if (!revision) delete state.second;
     const saved = persist();
@@ -373,10 +413,18 @@ $('make2').onclick = () => write(true);
 
 for (const n of [1,2]) {
   const keys = ['original','source','marks'].map(k=>k+n);
-  if(n===1) keys.push('scene1');
+  if(n===1) keys.push('scene1','task1','requirements1','min1','max1');
   for (const key of keys) $(key).value = state[key];
   $('save'+n).onclick = () => {
-    if (n===1 && !$('scene1').value.trim()) {$('settings-message1').textContent='请填写写作情境。'; return;}
+    if (n===1) {
+      if (['scene1','task1','requirements1'].some(key=>!$(key).value.trim())) {
+        $('settings-message1').textContent = '请填写写作情境、写作任务和具体要求。'; return;
+      }
+      if (!$('min1').reportValidity() || !$('max1').reportValidity()) return;
+      if (+$('min1').value > +$('max1').value) {
+        $('settings-message1').textContent = '最少字数不能超过最多字数。'; return;
+      }
+    }
     for (const key of keys) state[key] = $(key).value.trim();
     if (n===1) state.original1Edited = true;
     $('settings-message'+n).textContent = persist()?'设置已保存。':'已更新本次课堂，浏览器无法长期保存。';
