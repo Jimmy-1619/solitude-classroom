@@ -155,9 +155,14 @@ if (snapshot) {
   try { state = JSON.parse(snapshot.textContent); } catch {}
 }
 const defaults = {
-  original1:'', source1:'', marks1:'炊烟\n牛叫\n狗吠', scene1:sceneDefault,
+  original1:'黄昏，船舱里的小泥炉飘起第一缕炊烟，它是这里的惟一的炊烟。它们在晚风中向水面飘去，然后又贴着水面，慢慢飘去。当锅中的饭已经煮熟时，河水因晒了一天太阳而开始飘起炊烟一样的热气。此时，热气与炊烟，就再也无法分得清楚了。', source1:'《孤独之旅》黄昏炊烟 · 教师提供选段', marks1:'第一缕\n惟一\n贴着水面\n慢慢飘去\n炊烟一样的热气\n再也无法分得清楚', scene1:sceneDefault,
   original2:reedOriginal, source2:'《孤独之旅》初到芦荡 · 教师提供选段', marks2:'浪潮\n涌\n万重大山\n围', ideas:''
 };
+if (!state.original1 && !state.original1Edited) {
+  delete state.original1;
+  if (!state.source1) delete state.source1;
+  if (state.marks1 === '炊烟\n牛叫\n狗吠') delete state.marks1;
+}
 state = {...defaults,...state};
 const legacy = readStored('solitude-classroom-v1');
 const presentation = {1:{marked:false,offline:false,revealed:0},2:{marked:false,offline:false,revealed:0}};
@@ -373,6 +378,7 @@ for (const n of [1,2]) {
   $('save'+n).onclick = () => {
     if (n===1 && !$('scene1').value.trim()) {$('settings-message1').textContent='请填写写作情境。'; return;}
     for (const key of keys) state[key] = $(key).value.trim();
+    if (n===1) state.original1Edited = true;
     $('settings-message'+n).textContent = persist()?'设置已保存。':'已更新本次课堂，浏览器无法长期保存。';
     renderLab(String(n));
   };
