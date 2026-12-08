@@ -40,9 +40,16 @@
 <div id="opinions" class="opinion-box" hidden>
 <label for="ideas">学生建议（每行一条）</label>
 <textarea id="ideas" maxlength="1200" placeholder="例如：写出少年想听到的熟悉声音，再用一个动作表现他的等待。"></textarea>
-<div class="actions"><button id="make2" class="primary">按意见实时生成第二稿</button><button id="voice">语音录入</button></div>
+<div class="actions"><button id="make2" class="primary">按意见实时生成第二稿</button><button id="voice" hidden>录音转文字</button><button id="voice-cancel" hidden>取消录音</button></div>
+<div class="actions secondary-actions">
+<button id="keyboard-dictation">键盘听写</button>
+<button id="voice-file-button" hidden>上传录音</button>
+<button id="voice-retry" hidden>转写录音</button>
+<input id="voice-file" type="file" accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg" hidden aria-label="选择录音文件">
+</div>
+<p class="hint" id="voice-help">录音限 45 秒。点「停止并转写」或上传录音后，音频会发送给 DeepSeek。</p>
 <p id="voice-status" class="hint" role="status" hidden></p>
-<div id="voice-review" hidden><label for="transcript">识别草稿 · 可编辑</label><textarea id="transcript" maxlength="500"></textarea><div class="actions"><button id="voice-apply">确认加入意见</button><button id="voice-discard">弃用识别草稿</button></div></div>
+<div id="voice-review" hidden><label for="transcript">识别草稿 · 可编辑</label><textarea id="transcript" maxlength="1200"></textarea><div class="actions"><button id="voice-apply">确认加入意见</button><button id="voice-discard">弃用识别草稿</button></div></div>
 </div>
 <div class="question-block"><div class="actions"><button data-reveal="1">揭示比较问题</button><button data-reset="1" hidden>收起问题</button></div><ol id="questions1" class="question-list" hidden></ol></div>
 </div></section>
@@ -354,6 +361,7 @@ $('show-opinions').onclick = () => {
   $('opinions').hidden = !show;
   $('show-opinions').setAttribute('aria-expanded',String(show));
   if (show) $('ideas').focus();
+  else stopRecording(false);
 };
 $('ideas').value = state.ideas;
 $('ideas').oninput = () => {state.ideas = $('ideas').value; persist();};
@@ -459,34 +467,190 @@ for (const [key,identity] of [['visitor','初次到访、带着好奇的游览�
   };
 }
 
-const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-let speech = null;
+const audioMaxSeconds = 45;
+const audioSampleRate = 16000;
+const audioFileLimit = 20 * 1024 * 1024;
+const AudioDecoder = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+const canUpload = !fileMode && Boolean(AudioDecoder);
+const canRecord = canUpload && Boolean(navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
+let audioPhase = 'idle';
+let activeRecording;
+let pendingAudio;
+let transcription;
 const voiceStatus = text => {$('voice-status').hidden = !text; $('voice-status').textContent = text;};
-if (!SpeechRecognition || fileMode) {
-  $('voice').disabled = true;
-  voiceStatus('此环境不支持语音识别，请直接输入。');
+
+function setAudioPhase(phase) {
+  audioPhase = phase;
+  $('voice').hidden = !canRecord;
+  $('voice').disabled = phase !== 'idle' && phase !== 'recording';
+  $('voice').textContent = phase === 'recording' ? '停止并转写' : '录音转文字';
+  $('voice-cancel').hidden = phase !== 'recording';
+  $('voice-file-button').hidden = !canUpload;
+  $('voice-file-button').disabled = phase !== 'idle';
+  $('voice-retry').hidden = !pendingAudio || phase !== 'idle';
 }
-$('voice').onclick = () => {
-  if (!SpeechRecognition || fileMode) return;
-  if (speech) {speech.stop(); return;}
-  const session = new SpeechRecognition();
-  speech = session;
-  session.lang = 'zh-CN';
-  session.interimResults = false;
-  session.onstart = () => {$('voice').textContent = '停止录音'; voiceStatus('正在听，请说出一条修改意见。');};
-  session.onresult = event => {
-    $('transcript').value = Array.from(event.results,x=>x[0].transcript).join('，');
+setAudioPhase('idle');
+if (!canRecord) {
+  $('voice-help').textContent = canUpload
+    ? '当前浏览器可能限制网页录音。可用键盘听写，或上传 45 秒以内的录音。'
+    : '可使用手机键盘或电脑系统的听写功能。';
+}
+
+function decodeSpeech(blob) {
+  const context = new AudioDecoder(1,1,audioSampleRate);
+  return blob.arrayBuffer().then(bytes=>context.decodeAudioData(bytes));
+}
+
+function encodeWav(decoded) {
+  if (decoded.duration > audioMaxSeconds) throw new Error('录音超过 45 秒，请裁短后再上传。');
+  if (decoded.duration < 0.5) throw new Error('录音太短，请说完一条意见再停止。');
+  const frameCount = decoded.length;
+  const channels = Array.from({length:Math.min(2,decoded.numberOfChannels)},(_,i)=>decoded.getChannelData(i));
+  const bytes = new ArrayBuffer(44 + frameCount*2);
+  const wav = new DataView(bytes);
+  const ascii = (offset,tag) => [...tag].forEach((c,i)=>wav.setUint8(offset+i,c.charCodeAt(0)));
+  ascii(0,'RIFF');
+  wav.setUint32(4,bytes.byteLength-8,true);
+  ascii(8,'WAVEfmt ');
+  wav.setUint32(16,16,true);
+  wav.setUint16(20,1,true);
+  wav.setUint16(22,1,true);
+  wav.setUint32(24,audioSampleRate,true);
+  wav.setUint32(28,audioSampleRate*2,true);
+  wav.setUint16(32,2,true);
+  wav.setUint16(34,16,true);
+  ascii(36,'data');
+  wav.setUint32(40,frameCount*2,true);
+  for (let i=0;i<frameCount;i++) {
+    const sample = Math.max(-1,Math.min(1,(channels[0][i]+(channels[1]?.[i] ?? channels[0][i]))/2));
+    wav.setInt16(44+i*2,sample*(sample<0 ? 32768 : 32767),true);
+  }
+  return bytes;
+}
+
+async function transcribe(blob) {
+  pendingAudio = undefined;
+  if (blob.size > audioFileLimit) {voiceStatus('音频文件太大，请改用 45 秒以内的短录音。'); setAudioPhase('idle'); return;}
+  setAudioPhase('transcribing');
+  voiceStatus('正在准备录音…');
+  let decoded;
+  try {
+    decoded = await decodeSpeech(blob);
+  } catch {
+    voiceStatus('浏览器无法读取这段音频，请试试 M4A、MP3、WAV 或键盘听写。');
+    setAudioPhase('idle');
+    return;
+  }
+  let wav;
+  try {
+    wav = encodeWav(decoded);
+  } catch (error) {
+    voiceStatus(error.message);
+    setAudioPhase('idle');
+    return;
+  }
+  pendingAudio = blob;
+  const controller = new AbortController();
+  transcription = controller;
+  const timer = setTimeout(()=>controller.abort(),20000);
+  voiceStatus('正在转写中文，请稍候…');
+  try {
+    const response = await fetch(new URL('./transcribe',new URL(api,location.href)),{
+      method:'POST',headers:{'Content-Type':'audio/wav'},body:wav,credentials:'omit',signal:controller.signal
+    });
+    const result = await response.json();
+    if (!response.ok || !result.text) throw new Error(result.error||'没有听清，请重录或用键盘听写。');
+    pendingAudio = undefined;
+    $('transcript').value = result.text;
     $('voice-review').hidden = false;
-    voiceStatus('请检查并确认识别结果。');
-  };
-  session.onerror = () => voiceStatus('语音识别不可用，请直接输入。');
-  session.onend = () => {
-    speech = null;
-    $('voice').textContent = '语音录入';
-    if ($('voice-status').textContent === '正在听，请说出一条修改意见。') voiceStatus('没有识别到文字，请重试或直接输入。');
-  };
-  try {session.start();} catch {speech = null; voiceStatus('无法开始录音，请直接输入。');}
+    voiceStatus('转写完成，核对后点「确认加入意见」。');
+  } catch (error) {
+    voiceStatus(controller.signal.aborted || error instanceof TypeError || error instanceof SyntaxError
+      ? '转写连接超时，可重试或用键盘听写。' : error.message);
+  } finally {
+    clearTimeout(timer);
+    transcription = undefined;
+    setAudioPhase('idle');
+  }
+}
+
+function stopRecording(send) {
+  if (!activeRecording || activeRecording.recorder.state !== 'recording') return;
+  activeRecording.send = send;
+  setAudioPhase('finishing');
+  activeRecording.recorder.stop();
+}
+function releaseRecording(recording) {
+  clearTimeout(recording.timer);
+  recording.stream.getTracks().forEach(track=>track.stop());
+  if (activeRecording===recording) activeRecording = undefined;
+}
+
+$('voice').onclick = async () => {
+  if (audioPhase === 'recording') {stopRecording(true); return;}
+  if (!canRecord || audioPhase !== 'idle') return;
+  setAudioPhase('requesting');
+  voiceStatus('请允许麦克风访问。');
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio:{channelCount:{ideal:1},echoCancellation:{ideal:true},noiseSuppression:{ideal:true},autoGainControl:{ideal:true}}
+    });
+    if ($('opinions').hidden || $('lab1').hidden) {
+      stream.getTracks().forEach(track=>track.stop());
+      setAudioPhase('idle');
+      return;
+    }
+    const recorder = new MediaRecorder(stream);
+    const recording = {stream,recorder,chunks:[],send:false,ended:false};
+    activeRecording = recording;
+    recorder.ondataavailable = event => {if (event.data.size) recording.chunks.push(event.data);};
+    recorder.onerror = () => {
+      recording.ended = true;
+      releaseRecording(recording);
+      setAudioPhase('idle');
+      voiceStatus('录音中断，可重录、上传音频或用键盘听写。');
+    };
+    recorder.onstop = () => {
+      releaseRecording(recording);
+      if (recording.ended) return;
+      const blob = new Blob(recording.chunks,{type:recorder.mimeType});
+      if (recording.send && blob.size) {transcribe(blob); return;}
+      if (recording.atLimit && blob.size) {
+        pendingAudio = blob;
+        voiceStatus('已到录音时限。点「转写录音」发送这段录音，或重新录制。');
+      } else voiceStatus(recording.send ? '没有录到声音，请重试。' : '录音已取消。');
+      setAudioPhase('idle');
+    };
+    recorder.start();
+    pendingAudio = undefined;
+    setAudioPhase('recording');
+    voiceStatus('正在录音。请靠近麦克风说一条意见，再点「停止并转写」。');
+    recording.timer = setTimeout(()=>{
+      recording.atLimit = true;
+      stopRecording(false);
+    },audioMaxSeconds*1000-1000);
+  } catch {
+    stream?.getTracks().forEach(track=>track.stop());
+    activeRecording = undefined;
+    setAudioPhase('idle');
+    voiceStatus('网页无法使用麦克风。可上传录音、用键盘听写，或在 Safari / Chrome 中重新打开。');
+  }
 };
+$('voice-cancel').onclick = () => stopRecording(false);
+$('voice-file-button').onclick = () => $('voice-file').click();
+$('voice-file').onchange = event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (file && audioPhase === 'idle') transcribe(file);
+};
+$('voice-retry').onclick = () => {if (pendingAudio) transcribe(pendingAudio);};
+$('keyboard-dictation').onclick = () => {
+  $('ideas').focus();
+  voiceStatus('手机请点键盘上的麦克风。电脑可使用系统听写，或直接在意见框输入。');
+};
+window.addEventListener('hashchange',()=>{if ($('lab1').hidden) stopRecording(false);});
+window.addEventListener('pagehide',()=>{stopRecording(false);transcription?.abort();});
 $('voice-apply').onclick = () => {
   const approved = $('transcript').value.trim();
   if (!approved) {voiceStatus('请先填写需要加入的文字。'); return;}
