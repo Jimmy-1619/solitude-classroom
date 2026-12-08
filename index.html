@@ -196,6 +196,10 @@ if (!state.original1 && !state.original1Edited) {
 }
 if (state.scene1 === oldSceneDefault && !state.task1) delete state.scene1;
 state = {...defaults,...state};
+if (!fileMode) {
+  delete state.first;
+  delete state.second;
+}
 const legacy = readStored('solitude-classroom-v1');
 const presentation = {1:{marked:false,offline:false,revealed:0},2:{marked:false,offline:false,revealed:0}};
 const pending = {};
@@ -204,7 +208,10 @@ const validPages = ['lab1','lab2','method','flow','growth','teacher','extension'
 const initialPage = document.documentElement.cloneNode(true);
 
 function persist() {
-  try { localStorage.setItem(storageKey, JSON.stringify(state)); return true; } catch { return false; }
+  const settings = {...state};
+  delete settings.first;
+  delete settings.second;
+  try { localStorage.setItem(storageKey, JSON.stringify(settings)); return true; } catch { return false; }
 }
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -409,11 +416,10 @@ function write(revision) {
   generate({group:'write',prompt,limit:Number(state.max1),minimum:Number(state.min1),status:'status1',buttons:[$('make1'),$('make2')],onResult:text=>{
     state[revision?'second':'first'] = text;
     if (!revision) delete state.second;
-    const saved = persist();
     toggleOffline('1',false);
     three = revision;
     render1();
-    $('status1').textContent = (revision?'第二稿':'第一稿')+'已生成。'+(saved?'':'当前浏览器无法长期保存，可下载离线网页留存。');
+    $('status1').textContent = (revision?'第二稿':'第一稿')+'已生成。';
   }});
 }
 $('make1').onclick = () => write(false);
